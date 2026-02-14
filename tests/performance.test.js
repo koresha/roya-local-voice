@@ -21,12 +21,12 @@ function registerUser(state, index) {
   });
 }
 
-test('performance: message fanout remains lightweight', () => {
+test('performance: fanout + message management remains lightweight', () => {
   const state = createServerState();
 
   try {
-    const users = Array.from({ length: 18 }).map((_, index) => registerUser(state, index + 1));
-    const sender = users[0];
+    const users = Array.from({ length: 20 }).map((_, index) => registerUser(state, index + 1));
+    const owner = users[0];
 
     const envelopes = users.map((user) => ({
       toUserId: user.self.id,
@@ -34,22 +34,36 @@ test('performance: message fanout remains lightweight', () => {
       ciphertext: `cipher_${user.self.id}`
     }));
 
-    const runs = 350;
+    const messageRuns = 320;
     const startedAt = performance.now();
 
-    for (let index = 0; index < runs; index += 1) {
-      state.handleAction(sender.sessionId, {
+    let lastMessageId = null;
+
+    for (let index = 0; index < messageRuns; index += 1) {
+      const response = state.handleAction(owner.sessionId, {
         type: 'send_chat',
         payload: {
           channelId: 'txt_general',
           envelopes
         }
       });
+      lastMessageId = response.messageId;
+    }
+
+    for (let index = 0; index < 100; index += 1) {
+      state.handleAction(owner.sessionId, {
+        type: 'manage_message',
+        payload: {
+          channelId: 'txt_general',
+          messageId: lastMessageId,
+          operation: index % 2 === 0 ? 'pin' : 'unpin'
+        }
+      });
     }
 
     const elapsedMs = performance.now() - startedAt;
 
-    assert.ok(elapsedMs < 4_000, `fanout too slow: ${elapsedMs.toFixed(2)}ms for ${runs} messages`);
+    assert.ok(elapsedMs < 4_500, `workload too slow: ${elapsedMs.toFixed(2)}ms`);
   } finally {
     state.dispose();
   }

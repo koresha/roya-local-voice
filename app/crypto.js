@@ -71,6 +71,32 @@ export async function generateIdentity() {
   };
 }
 
+async function importEcdhPrivateKey(privateJwk) {
+  return crypto.subtle.importKey(
+    'jwk',
+    privateJwk,
+    {
+      name: 'ECDH',
+      namedCurve: 'P-256'
+    },
+    false,
+    ['deriveKey']
+  );
+}
+
+async function importSigningPrivateKey(privateJwk) {
+  return crypto.subtle.importKey(
+    'jwk',
+    privateJwk,
+    {
+      name: 'ECDSA',
+      namedCurve: 'P-256'
+    },
+    false,
+    ['sign']
+  );
+}
+
 async function importEcdhPublicKey(publicJwk) {
   return crypto.subtle.importKey(
     'jwk',
@@ -188,4 +214,31 @@ export async function verifyCertificationPayload(payload, signatureBase64, certi
     signature,
     textEncoder.encode(payload)
   );
+}
+
+export async function exportIdentity(identity) {
+  const ecdhPrivateKey = await crypto.subtle.exportKey('jwk', identity.ecdhPrivateKey);
+  const signingPrivateKey = await crypto.subtle.exportKey('jwk', identity.signingPrivateKey);
+
+  return {
+    version: 1,
+    ecdhPrivateKey,
+    ecdhPublicKey: identity.ecdhPublicKey,
+    signingPrivateKey,
+    signingPublicKey: identity.signingPublicKey
+  };
+}
+
+export async function importIdentity(serializedIdentity) {
+  const ecdhPrivateKey = await importEcdhPrivateKey(serializedIdentity.ecdhPrivateKey);
+  const signingPrivateKey = await importSigningPrivateKey(serializedIdentity.signingPrivateKey);
+
+  return {
+    ecdhPrivateKey,
+    ecdhPublicKey: serializedIdentity.ecdhPublicKey,
+    signingPrivateKey,
+    signingPublicKey: serializedIdentity.signingPublicKey,
+    ecdhFingerprint: await fingerprintJwk(serializedIdentity.ecdhPublicKey),
+    signingFingerprint: await fingerprintJwk(serializedIdentity.signingPublicKey)
+  };
 }

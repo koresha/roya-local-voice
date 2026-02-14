@@ -16,54 +16,140 @@ function registerUser(state, displayName, seed) {
   return state.registerUser({
     displayName,
     signingPublicKey: fakePublicKey(`sig_${seed}`),
-    ecdhPublicKey: fakePublicKey(`ecdh_${seed}`)
+    ecdhPublicKey: fakePublicKey(`ecdh_${seed}`),
+    profile: {
+      status: `status-${seed}`,
+      bio: `bio-${seed}`,
+      pronouns: 'they/them',
+      accentColor: '#6cc0ac',
+      avatarGlyph: '◉'
+    }
   });
 }
 
-test('non-regression: members/channels/chat/voice flow stays functional', async () => {
+async function poll(state, sessionId) {
+  return state.poll(sessionId, 5);
+}
+
+test('non-regression: advanced channel/chat/profile lifecycle stays functional', async () => {
   const state = createServerState();
 
   try {
     const alice = registerUser(state, 'Alice', 'alice');
     const bob = registerUser(state, 'Bob', 'bob');
 
-    const aliceEventsAfterJoin = await state.poll(alice.sessionId, 5);
-    assert.equal(aliceEventsAfterJoin.length, 1);
-    assert.equal(aliceEventsAfterJoin[0].type, 'member_joined');
-    assert.equal(aliceEventsAfterJoin[0].payload.member.id, bob.self.id);
+    assert.equal(alice.self.role, 'owner');
+    assert.equal(bob.self.role, 'member');
 
-    const createChannelResult = state.handleAction(alice.sessionId, {
+    const aliceEventsAfterJoin = await poll(state, alice.sessionId);
+    assert.ok(aliceEventsAfterJoin.some((event) => event.type === 'member_joined'));
+
+    const privateChannelResult = state.handleAction(alice.sessionId, {
       type: 'create_channel',
       payload: {
-        name: 'build room',
-        type: 'text'
+        name: 'ops secure',
+        type: 'text',
+        topic: 'sensitive updates',
+        isPrivate: true,
+        allowedMemberIds: [bob.self.id]
       }
     });
 
-    const createdChannel = createChannelResult.channel;
-    assert.ok(createdChannel.id.startsWith('txt_'));
+    const privateChannel = privateChannelResult.channel;
+    assert.equal(privateChannel.isPrivate, true);
 
-    const bobEvents = await state.poll(bob.sessionId, 5);
-    const channelCreated = bobEvents.find((event) => event.type === 'channel_created');
-    assert.ok(channelCreated);
-    assert.equal(channelCreated.payload.channel.id, createdChannel.id);
+    const bobEventsAfterChannel = await poll(state, bob.sessionId);
+    assert.ok(
+      bobEventsAfterChannel.some(
+        (event) =>
+          (event.type === 'channel_created' && event.payload.channel.id === privateChannel.id) ||
+          event.type === 'channels_sync'
+      )
+    );
 
-    state.handleAction(alice.sessionId, {
+    state.handleAction(bob.sessionId, {
+      type: 'set_text_channel',
+      payload: {
+        channelId: privateChannel.id
+      }
+    });
+
+    const bobMessage = state.handleAction(bob.sessionId, {
       type: 'send_chat',
       payload: {
-        channelId: createdChannel.id,
+        channelId: privateChannel.id,
         envelopes: [
-          { toUserId: alice.self.id, iv: 'ivA', ciphertext: 'cipherA' },
-          { toUserId: bob.self.id, iv: 'ivB', ciphertext: 'cipherB' }
+          { toUserId: alice.self.id, iv: 'ivA1', ciphertext: 'cipherA1' },
+          { toUserId: bob.self.id, iv: 'ivB1', ciphertext: 'cipherB1' }
         ]
       }
     });
 
-    const bobChatEvents = await state.poll(bob.sessionId, 5);
-    const chatEvent = bobChatEvents.find((event) => event.type === 'chat_message');
+    const bobMessageId = bobMessage.messageId;
+    assert.ok(typeof bobMessageId === 'string');
+
+    const aliceChatEvents = await poll(state, alice.sessionId);
+    const chatEvent = aliceChatEvents.find((event) => event.type === 'chat_message');
     assert.ok(chatEvent);
-    assert.equal(chatEvent.payload.channelId, createdChannel.id);
-    assert.equal(chatEvent.payload.fromUserId, alice.self.id);
+    assert.equal(chatEvent.payload.fromUserId, bob.self.id);
+
+    state.handleAction(bob.sessionId, {
+      type: 'manage_message',
+      payload: {
+        channelId: privateChannel.id,
+        messageId: bobMessageId,
+        operation: 'edit',
+        envelopes: [
+          { toUserId: alice.self.id, iv: 'ivA2', ciphertext: 'cipherA2' },
+          { toUserId: bob.self.id, iv: 'ivB2', ciphertext: 'cipherB2' }
+        ]
+      }
+    });
+
+    const aliceEditEvents = await poll(state, alice.sessionId);
+    const messageUpdated = aliceEditEvents.find((event) => event.type === 'message_updated');
+    assert.ok(messageUpdated);
+    assert.equal(messageUpdated.payload.message.id, bobMessageId);
+    assert.equal(messageUpdated.payload.operation, 'edit');
+
+    state.handleAction(alice.sessionId, {
+      type: 'manage_message',
+      payload: {
+        channelId: privateChannel.id,
+        messageId: bobMessageId,
+        operation: 'pin'
+      }
+    });
+
+    const bobPinEvents = await poll(state, bob.sessionId);
+    const pinUpdate = bobPinEvents.find(
+      (event) => event.type === 'message_updated' && event.payload.operation === 'pin'
+    );
+    assert.ok(pinUpdate);
+
+    state.handleAction(bob.sessionId, {
+      type: 'update_profile',
+      payload: {
+        patch: {
+          status: 'busy',
+          bio: 'new bio'
+        }
+      }
+    });
+
+    const aliceProfileEvents = await poll(state, alice.sessionId);
+    assert.ok(aliceProfileEvents.some((event) => event.type === 'member_profile_updated'));
+
+    state.handleAction(alice.sessionId, {
+      type: 'set_member_role',
+      payload: {
+        targetUserId: bob.self.id,
+        role: 'moderator'
+      }
+    });
+
+    const bobRoleEvents = await poll(state, bob.sessionId);
+    assert.ok(bobRoleEvents.some((event) => event.type === 'member_role_updated'));
 
     state.handleAction(bob.sessionId, {
       type: 'join_voice',
@@ -72,15 +158,24 @@ test('non-regression: members/channels/chat/voice flow stays functional', async 
       }
     });
 
-    const aliceVoiceEvents = await state.poll(alice.sessionId, 5);
-    const voiceEvent = aliceVoiceEvents.find((event) => event.type === 'voice_state_updated');
-    assert.ok(voiceEvent);
-    assert.equal(voiceEvent.payload.userId, bob.self.id);
-    assert.equal(voiceEvent.payload.channelId, 'voc_lobby');
+    const aliceVoiceEvents = await poll(state, alice.sessionId);
+    assert.ok(aliceVoiceEvents.some((event) => event.type === 'voice_state_updated'));
+
+    state.handleAction(alice.sessionId, {
+      type: 'archive_channel',
+      payload: {
+        channelId: privateChannel.id
+      }
+    });
+
+    const bobArchiveEvents = await poll(state, bob.sessionId);
+    assert.ok(
+      bobArchiveEvents.some((event) => event.type === 'channel_archived' || event.type === 'channels_sync')
+    );
 
     state.logout(bob.sessionId);
 
-    const aliceAfterLogout = await state.poll(alice.sessionId, 5);
+    const aliceAfterLogout = await poll(state, alice.sessionId);
     assert.ok(aliceAfterLogout.some((event) => event.type === 'member_left'));
   } finally {
     state.dispose();

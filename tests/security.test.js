@@ -13,6 +13,14 @@ function fakePublicKey(seed) {
   };
 }
 
+function registerUser(state, displayName, seed) {
+  return state.registerUser({
+    displayName,
+    signingPublicKey: fakePublicKey(`sig_${seed}`),
+    ecdhPublicKey: fakePublicKey(`ecdh_${seed}`)
+  });
+}
+
 test('security: mandatory security headers are defined', () => {
   assert.match(SECURITY_HEADERS['Content-Security-Policy'], /default-src 'self'/);
   assert.equal(SECURITY_HEADERS['X-Frame-Options'], 'DENY');
@@ -20,18 +28,46 @@ test('security: mandatory security headers are defined', () => {
   assert.match(SECURITY_HEADERS['Permissions-Policy'], /microphone=\(self\)/);
 });
 
-test('security: server rejects malformed encrypted payloads', () => {
+test('security: server enforces authorization and payload validation', () => {
   const state = createServerState();
 
   try {
-    const registration = state.registerUser({
-      displayName: 'SecUser',
-      signingPublicKey: fakePublicKey('sig'),
-      ecdhPublicKey: fakePublicKey('ecdh')
-    });
+    const owner = registerUser(state, 'Owner', 'owner');
+    const member = registerUser(state, 'Member', 'member');
+    const outsider = registerUser(state, 'Outsider', 'outsider');
 
     assert.throws(() => {
-      state.handleAction(registration.sessionId, {
+      state.handleAction(member.sessionId, {
+        type: 'create_channel',
+        payload: {
+          name: 'forbidden',
+          type: 'text'
+        }
+      });
+    }, /channel_manage_forbidden/);
+
+    const privateChannel = state.handleAction(owner.sessionId, {
+      type: 'create_channel',
+      payload: {
+        name: 'security-private',
+        type: 'text',
+        isPrivate: true,
+        allowedMemberIds: [member.self.id]
+      }
+    }).channel;
+
+    assert.throws(() => {
+      state.handleAction(outsider.sessionId, {
+        type: 'send_chat',
+        payload: {
+          channelId: privateChannel.id,
+          envelopes: [{ toUserId: outsider.self.id, iv: 'iv', ciphertext: 'ct' }]
+        }
+      });
+    }, /channel_invalid/);
+
+    assert.throws(() => {
+      state.handleAction(owner.sessionId, {
         type: 'send_chat',
         payload: {
           channelId: 'txt_general',
@@ -41,14 +77,14 @@ test('security: server rejects malformed encrypted payloads', () => {
     }, /message_envelopes_invalid/);
 
     assert.throws(() => {
-      state.handleAction(registration.sessionId, {
-        type: 'certify_member',
+      state.handleAction(member.sessionId, {
+        type: 'signal',
         payload: {
-          targetUserId: 'missing',
-          signature: 'abc'
+          toUserId: owner.self.id,
+          data: { ping: true }
         }
       });
-    }, /certification_target_invalid/);
+    }, /signal_not_allowed/);
   } finally {
     state.dispose();
   }

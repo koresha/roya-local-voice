@@ -5,8 +5,25 @@ import { fileURLToPath } from 'node:url';
 
 import { createServerState } from './state.js';
 import { applySecurityHeaders } from './security.js';
+import { createUpdateService } from './update.js';
 
-const state = createServerState();
+const state = createServerState({
+  persistence: {
+    enabled: process.env.ROYA_PERSISTENCE !== '0',
+    dataDir: process.env.ROYA_DATA_DIR,
+    filePath: process.env.ROYA_STATE_FILE,
+    keyFilePath: process.env.ROYA_STORE_KEY_FILE,
+    secret: process.env.ROYA_STORE_KEY
+  }
+});
+
+const updateService = createUpdateService({
+  currentVersion: process.env.ROYA_APP_VERSION,
+  githubRepo: process.env.ROYA_UPDATE_REPO,
+  feedUrl: process.env.ROYA_UPDATE_FEED_URL,
+  ttlMs: process.env.ROYA_UPDATE_CACHE_TTL_MS,
+  timeoutMs: process.env.ROYA_UPDATE_TIMEOUT_MS
+});
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -124,7 +141,18 @@ const server = createServer(async (req, res) => {
     }
 
     if (method === 'GET' && url.pathname === '/api/public') {
-      sendJson(res, 200, { ok: true, ...state.getPublicServerInfo() });
+      sendJson(res, 200, {
+        ok: true,
+        ...state.getPublicServerInfo(),
+        update: updateService.getPublicConfig()
+      });
+      return;
+    }
+
+    if (method === 'GET' && url.pathname === '/api/update') {
+      const force = url.searchParams.get('force') === '1';
+      const update = await updateService.checkLatest({ force });
+      sendJson(res, 200, { ok: true, update });
       return;
     }
 

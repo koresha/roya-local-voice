@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Ultra-light local-first encrypted community server with channels, calls, and screen sharing.",
   "scripts": {
+    "setup:local": "bash ./scripts/setup.sh",
     "dev": "node server/server.js",
+    "dev:secure": "bash ./scripts/dev.sh",
     "start": "node server/server.js",
     "test": "node --test tests/*.test.js"
   },

@@ -1,0 +1,17 @@
+services:
+  roya:
+    build: .
+    container_name: roya-local-voice
+    ports:
+      - "4173:4173"
+    environment:
+      - PORT=4173
+      - ROYA_PERSISTENCE=1
+      - ROYA_DATA_DIR=/app/data
+      - ROYA_STORE_KEY=${ROYA_STORE_KEY}
+    volumes:
+      - roya_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  roya_data:
