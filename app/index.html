@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#11181a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Roya Local Voice</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="login-overlay" id="loginOverlay">
+      <form class="login-card" id="loginForm" autocomplete="off">
+        <h1>Roya</h1>
+        <p>Serveur local, chat chiffré, call et partage d’écran.</p>
+        <label for="displayNameInput">Nom affiché</label>
+        <input id="displayNameInput" name="displayName" minlength="2" maxlength="32" required placeholder="ex: Chahine" />
+        <button type="submit" id="loginButton">Entrer sur le serveur</button>
+      </form>
+    </div>
+
+    <div class="app-shell hidden" id="appShell">
+      <aside class="sidebar">
+        <section class="brand">
+          <h2>Roya Local</h2>
+          <p id="serverMeta">Serveur local</p>
+        </section>
+
+        <section class="invite-card">
+          <div class="invite-title">Lien d'invitation</div>
+          <div class="invite-url" id="inviteUrl">...</div>
+          <button type="button" id="copyInviteButton">Copier</button>
+        </section>
+
+        <section class="channel-block">
+          <div class="channel-title">Textes</div>
+          <ul class="channel-list" id="textChannels"></ul>
+        </section>
+
+        <section class="channel-block">
+          <div class="channel-title">Vocaux</div>
+          <ul class="channel-list" id="voiceChannels"></ul>
+        </section>
+
+        <form class="create-channel" id="createChannelForm">
+          <input id="newChannelName" name="name" maxlength="32" placeholder="nouveau-canal" required />
+          <select id="newChannelType" name="type" aria-label="Type de canal">
+            <option value="text">Texte</option>
+            <option value="voice">Vocal</option>
+          </select>
+          <button type="submit">Créer</button>
+        </form>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <div class="channel-heading">
+            <h3 id="activeChannelLabel"># general</h3>
+            <span id="connectionState">Hors ligne</span>
+          </div>
+
+          <div class="controls">
+            <button type="button" id="joinVoiceButton">Rejoindre vocal</button>
+            <button type="button" id="leaveVoiceButton" disabled>Quitter vocal</button>
+            <button type="button" id="toggleMuteButton" disabled>Couper micro</button>
+            <button type="button" id="toggleDeafenButton" disabled>Couper son call</button>
+            <button type="button" id="shareScreenButton" disabled>Partager écran HD</button>
+          </div>
+        </header>
+
+        <div class="main-grid">
+          <section class="chat-panel">
+            <div class="quick-reactions" id="quickReactions"></div>
+            <div class="messages" id="messages"></div>
+            <form class="chat-form" id="chatForm" autocomplete="off">
+              <input id="chatInput" name="message" maxlength="1200" placeholder="Message chiffré de bout en bout..." required />
+              <button type="submit">Envoyer</button>
+            </form>
+          </section>
+
+          <aside class="side-panel">
+            <section class="members-panel">
+              <h4>Membres</h4>
+              <ul id="membersList"></ul>
+            </section>
+
+            <section class="streams-panel">
+              <h4>Call en cours</h4>
+              <div class="streams-grid" id="streamsGrid"></div>
+            </section>
+          </aside>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast-stack" id="toastStack"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
